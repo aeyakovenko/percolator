@@ -16,14 +16,17 @@
 # Usage: [env overrides] bash scripts/contracts_runner.sh [BUDGET_S]
 #        (reads $LOG_DIR/proofs.txt; results appended to $LOG_DIR/results.tsv)
 set -uo pipefail
-cd "$(dirname "$0")/.."
+CDPATH='' cd -- "$(dirname -- "$0")/.." || exit 1
 
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target/contracts}"
 FEATURES="${FEATURES:-fuzz,contracts}"
 KANI_Z="${KANI_Z--Z function-contracts}"
 LOG_DIR="${LOG_DIR:-kani_contracts}"
 BUDGET_S="${1:-1800}"
-mkdir -p "$LOG_DIR"
+if ! mapfile -t HARNESSES < "$LOG_DIR/proofs.txt" || [[ ! "${HARNESSES[*]}" =~ [^[:space:]] ]]; then
+    echo "Expected a non-empty harness list in $LOG_DIR/proofs.txt" >&2
+    exit 1
+fi
 RESULT="$LOG_DIR/results.tsv"
 [ -f "$RESULT" ] || echo -e "harness\twall_s\tstatus" > "$RESULT"
 
@@ -38,9 +41,8 @@ cargo kani $KANI_Z --features "$FEATURES" --only-codegen \
     > "$LOG_DIR/warmup.log" 2>&1 || true
 echo "[$(date +%H:%M:%S)] cache warm."
 
-mapfile -t HARNESSES < "$LOG_DIR/proofs.txt"
 for h in "${HARNESSES[@]}"; do
-    [ -z "$h" ] && continue
+    [[ "$h" =~ [^[:space:]] ]] || continue
     if cut -f1 "$RESULT" | grep -qxF "$h"; then
         echo "[$(date +%H:%M:%S)] $h -> SKIP (done)"; continue
     fi

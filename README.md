@@ -176,8 +176,14 @@ contracts run.
 Each was also run alone with a four-hour limit on `d1fa39f6` (2026-11-21), and
 both timed out.
 
-For long audits, the shell runners in `scripts/` run harnesses in isolation and
-kill stray Kani/CBMC processes between proofs:
+For long audits, use a dedicated environment. The shell runners stop matching
+Kani/CBMC processes between proofs, including processes outside this checkout.
+
+Before running a command below, create a `proofs.txt` file with one harness
+name per line in the corresponding log directory. The defaults are
+`kani_isolated_full/` for full audit retries (previous timeouts),
+`kani_contracts/` for contracts and `kani_closure/` for the closure command
+below. Relative `LOG_DIR` paths resolve from the repository root.
 
 ```bash
 bash scripts/isolated_full_audit.sh

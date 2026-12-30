@@ -3,10 +3,10 @@
 # Kills cbmc before and after each run so orphaned solver processes
 # (which escape `timeout`'s process group) can't poison measurements.
 set -uo pipefail
-cd /home/anatoly/percolator
+CDPATH='' cd -- "$(dirname -- "$0")/.." || exit 1
 
-LOG_DIR=/home/anatoly/percolator/kani_isolated_retry
-mkdir -p "$LOG_DIR"
+LOG_DIR=kani_isolated_retry
+mkdir -p "$LOG_DIR" || exit 1
 RESULT="$LOG_DIR/results.tsv"
 BUDGET_S=${BUDGET_S:-900}
 echo -e "proof\tcbmc_time_s\twall_s\tstatus" > "$RESULT"

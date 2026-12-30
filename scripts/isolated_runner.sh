@@ -4,9 +4,13 @@
 # `timeout`'s process group and poison the next measurement).
 # Usage: LOG_DIR=<dir> BUDGET_S=<s> bash isolated_runner.sh   (reads $LOG_DIR/proofs.txt)
 set -uo pipefail
-cd /home/anatoly/percolator
+CDPATH='' cd -- "$(dirname -- "$0")/.." || exit 1
 
 LOG_DIR=${LOG_DIR:?set LOG_DIR}
+if ! mapfile -t PROOFS < "$LOG_DIR/proofs.txt" || [[ ! "${PROOFS[*]}" =~ [^[:space:]] ]]; then
+    echo "Expected a non-empty harness list in $LOG_DIR/proofs.txt" >&2
+    exit 1
+fi
 RESULT="$LOG_DIR/results.tsv"
 BUDGET_S=${BUDGET_S:-900}
 [ -f "$RESULT" ] || echo -e "proof\tcbmc_time_s\twall_s\tstatus" > "$RESULT"
@@ -18,9 +22,9 @@ cleanup_kani() {
     pkill -9 cbmc                      2>/dev/null
 }
 
-mapfile -t PROOFS < "$LOG_DIR/proofs.txt"
 n=0; total=${#PROOFS[@]}
 for proof in "${PROOFS[@]}"; do
+    [[ "$proof" =~ [^[:space:]] ]] || continue
     n=$((n+1))
     if cut -f1 "$RESULT" | grep -qxF "$proof"; then
         printf "[%s] (%d/%d) %s -> SKIP (already done)\n" "$(date +%H:%M:%S)" "$n" "$total" "$proof"
