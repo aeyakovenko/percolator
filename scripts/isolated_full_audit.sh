@@ -3,21 +3,22 @@
 # before and after each so orphaned solvers can't poison the next measurement.
 # Budget 1800s: anything that still times out here is genuinely intractable.
 set -uo pipefail
-cd /home/anatoly/percolator
+CDPATH='' cd -- "$(dirname -- "$0")/.." || exit 1
 
-LOG_DIR=/home/anatoly/percolator/kani_isolated_full
-mkdir -p "$LOG_DIR"
+LOG_DIR=${LOG_DIR:-kani_isolated_full}
+if ! mapfile -t PROOFS < "$LOG_DIR/proofs.txt" || [[ ! "${PROOFS[*]}" =~ [^[:space:]] ]]; then
+    echo "Expected a non-empty harness list in $LOG_DIR/proofs.txt" >&2
+    exit 1
+fi
 RESULT="$LOG_DIR/results.tsv"
 BUDGET_S=${BUDGET_S:-900}
 # Resume-friendly: keep prior results, only add header if file is new.
 [ -f "$RESULT" ] || echo -e "proof\tcbmc_time_s\twall_s\tstatus" > "$RESULT"
 
-# Proof list: every TIMEOUT in the master audit that still exists as a proof fn.
-mapfile -t PROOFS < "$LOG_DIR/proofs.txt"
-
 n=0
 total=${#PROOFS[@]}
 for proof in "${PROOFS[@]}"; do
+    [[ "$proof" =~ [^[:space:]] ]] || continue
     n=$((n+1))
     # Skip proofs already recorded (resume after restart).
     if cut -f1 "$RESULT" | grep -qxF "$proof"; then
