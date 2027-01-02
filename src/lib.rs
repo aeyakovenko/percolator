@@ -38,6 +38,13 @@ pub const MAX_POSITION_ABS_Q: u128 = 100_000_000_000_000;
 pub const MAX_ACCOUNT_NOTIONAL: u128 = 100_000_000_000_000_000_000;
 pub const MAX_TRADE_SIZE_Q: u128 = MAX_POSITION_ABS_Q;
 pub const MAX_OI_SIDE_Q: u128 = 100_000_000_000_000;
+/// Maximum OI growth (in `q` units) a single trade may add to one side of an
+/// account pair. Bounds the drip attack: repeated `size_q: 1` trades on the same
+/// pair cannot accumulate OI beyond this per-trade budget without hitting the
+/// limit. Attach/Clear/Flip routes are unaffected; only Resize growth is
+/// counted. Set equal to `MAX_OI_SIDE_Q` so the per-trade budget matches the
+/// market-wide cap.
+pub const MAX_ACCOUNT_PAIR_GROWTH_Q: u128 = 100_000_000_000_000;
 pub const MAX_TRADING_FEE_BPS: u64 = 10_000;
 pub const MAX_MARGIN_BPS: u64 = 10_000;
 pub const MAX_LIQUIDATION_FEE_BPS: u64 = 10_000;
