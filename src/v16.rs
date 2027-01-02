@@ -3904,6 +3904,37 @@ impl V16Core {
         Ok(())
     }
 
+    /// PRODUCTION KERNEL: bound per-account-pair side OI growth for a single
+    /// trade. `pre_fill_q` is the side's OI before the trade's position deltas
+    /// are applied; `post_fill_q` is the side's OI after both deltas. A trade
+    /// may add at most `growth_limit_q` to that side in one call. This closes
+    /// the drip attack, where repeated `size_q: 1` trades on the same pair
+    /// accumulate OI without limit because each individual delta is a Resize
+    /// that `kernel_trade_side_oi_cap_gate` admits as long as the side stays
+    /// under the market-wide `MAX_OI_SIDE_Q`.
+    ///
+    /// The guard is strictly additive: it never blocks a reduction
+    /// (`post_fill_q <= pre_fill_q`), and it never blocks a trade that ends
+    /// below `MAX_OI_SIDE_Q` with less growth than the limit. It is checked
+    /// after both position deltas are applied, so it sees the net post-fill
+    /// state, matching the contract of `kernel_trade_side_oi_cap_gate`.
+    pub(crate) fn kernel_trade_side_oi_growth_gate(
+        pre_fill_q: u128,
+        post_fill_q: u128,
+        growth_limit_q: u128,
+    ) -> V16Result<()> {
+        if post_fill_q <= pre_fill_q {
+            return Ok(());
+        }
+        let growth_q = post_fill_q
+            .checked_sub(pre_fill_q)
+            .ok_or(V16Error::ArithmeticOverflow)?;
+        if growth_q > growth_limit_q {
+            return Err(V16Error::InvalidLeg);
+        }
+        Ok(())
+    }
+
     /// A trade may reduce only OI that existed before that trade. This makes
     /// aggregate accounting independent of which counterparty mutates first.
     pub(crate) fn kernel_trade_preexisting_oi_reduction_gate(
@@ -22279,6 +22310,14 @@ impl<'a, T> MarketGroupV16ViewMut<'a, T> {
         let fee_b = self.charge_account_fee_current_not_atomic(short_account, fee)?;
         // Pre-fill side OI for the grow-only side-OI cap gate below.
         let pre_fill_asset = self.asset_state(request.asset_index)?;
+        // Per-account-pair growth budget: the side that this trade grows may
+        // not add more than `MAX_ACCOUNT_PAIR_GROWTH_Q` to its own OI in one
+        // call. Snapshot the pre-fill OI of the growing side here; the check
+        // runs after both position deltas are applied, against the net
+        // post-fill OI. Attach/Clear/Flip routes do not resize an existing
+        // side, so the growth is zero and the gate is a no-op for them.
+        let pre_fill_long_q = pre_fill_asset.oi_eff_long_q;
+        let pre_fill_short_q = pre_fill_asset.oi_eff_short_q;
         self.begin_terminal_trade_residual_if_needed(
             long_account,
             request.asset_index,
@@ -22322,6 +22361,21 @@ impl<'a, T> MarketGroupV16ViewMut<'a, T> {
             pre_fill_asset.oi_eff_short_q,
             post_fill_asset.oi_eff_long_q,
             post_fill_asset.oi_eff_short_q,
+        )?;
+        // Per-account-pair growth budget: the side that grew may not exceed
+        // `MAX_ACCOUNT_PAIR_GROWTH_Q` over its pre-fill OI in a single call.
+        // This closes the drip attack where repeated `size_q: 1` trades on the
+        // same pair accumulate OI one atom at a time. The check is additive to
+        // the market-wide cap above: it can only reject more, never more.
+        V16Core::kernel_trade_side_oi_growth_gate(
+            pre_fill_long_q,
+            post_fill_asset.oi_eff_long_q,
+            crate::MAX_ACCOUNT_PAIR_GROWTH_Q,
+        )?;
+        V16Core::kernel_trade_side_oi_growth_gate(
+            pre_fill_short_q,
+            post_fill_asset.oi_eff_short_q,
+            crate::MAX_ACCOUNT_PAIR_GROWTH_Q,
         )?;
         self.transfer_trade_residual_reward_credit(
             long_account,
